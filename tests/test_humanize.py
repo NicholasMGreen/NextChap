@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from nextchap.ingest.master_book import Chapter
+from nextchap.memory.summaries import ChapterSummary, summarize_arc, summarize_chapter
 from nextchap.pipeline.book import Book
 from nextchap.pipeline.engine import Engine
 from nextchap.pipeline.humanize import (
@@ -143,8 +145,42 @@ def test_humanize_prompt_covers_texture_and_over_correction() -> None:
 
 
 def test_humanize_prompt_has_no_placeholders() -> None:
-    assert PROMPT_VERSION == "2.1.0"
+    assert PROMPT_VERSION == "2.2.0"
     assert "$" not in raw("humanize")
+    assert "$" not in raw("humanize_summary")
+
+
+def test_humanize_summary_prompt_covers_humanizer_rules() -> None:
+    rules = raw("humanize_summary")
+    assert "SUMMARY HUMANIZER RULES" in rules
+    assert "em dashes" in rules
+    assert "shallow" in rules
+    assert "not X but Y" in rules
+
+
+def test_tell_hits_catches_expanded_ai_tells() -> None:
+    prose = "This was not merely a pivotal moment; it stands as a crucial showcase."
+    hits = tell_hits(prose)
+    assert "pivotal" in hits
+    assert "crucial" in hits
+    assert "showcase" in hits
+    assert "stands as a" in hits
+    assert "not just / not only" in hits
+
+
+def test_summarize_chapter_and_arc_apply_humanizer_rules() -> None:
+    fake = FakeLLM()
+    ch = Chapter(1, "Opening", "Lin Feng walked into the courtyard.")
+    summarize_chapter(fake, ch, humanize=True)
+    summarize_arc(fake, 0, [ChapterSummary(1, "Opening", "Summary")], humanize=True)
+    assert len(fake.prompts) == 2
+    assert all("SUMMARY HUMANIZER RULES" in sys for _, sys, _ in fake.prompts)
+
+    fake.prompts.clear()
+    summarize_chapter(fake, ch, humanize=False)
+    summarize_arc(fake, 0, [ChapterSummary(1, "Opening", "Summary")], humanize=False)
+    assert len(fake.prompts) == 2
+    assert not any("SUMMARY HUMANIZER RULES" in sys for _, sys, _ in fake.prompts)
 
 
 def test_generate_sends_humanize_rules_to_the_writer(
@@ -154,15 +190,21 @@ def test_generate_sends_humanize_rules_to_the_writer(
     engine.generate(1)
     systems = [s for role, s, _ in fake.prompts if role == "writer"]
     assert systems and all("VOICE AND HUMANITY RULES" in s for s in systems)
+    summary_systems = [
+        s for role, s, u in fake.prompts if role == "analyst" and "Summarize Chapter" in u
+    ]
+    assert summary_systems and all("SUMMARY HUMANIZER RULES" in s for s in summary_systems)
 
 
 def test_humanize_off_drops_the_rules(
     imported: tuple[Engine, FakeLLM, Book], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine, fake, _ = imported
+    fake.prompts.clear()
     engine.cfg.humanize = False
     engine.generate(1)
     assert not any("VOICE AND HUMANITY RULES" in s for _, s, _ in fake.prompts)
+    assert not any("SUMMARY HUMANIZER RULES" in s for _, s, _ in fake.prompts)
 
 
 def test_humanize_findings_reach_the_critic(

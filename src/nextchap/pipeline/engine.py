@@ -161,7 +161,7 @@ class Engine:
             self.ui.phase("Summarizing chapters", len(todo))
             for i, ch in enumerate(todo, 1):
                 self._checkpoint()
-                summaries[ch.number] = summarize_chapter(self.llm, ch)
+                summaries[ch.number] = summarize_chapter(self.llm, ch, humanize=self.cfg.humanize)
                 self.ui.advance(detail=f"ch {ch.number}")
                 if i % SUMMARY_SAVE_EVERY == 0:
                     self.book.summaries.save(summaries)
@@ -221,7 +221,12 @@ class Engine:
         by_index = {a.index: a for a in arcs}
         for idx in todo:
             self._checkpoint()
-            by_index[idx] = summarize_arc(self.llm, idx, ordered[idx * size : (idx + 1) * size])
+            by_index[idx] = summarize_arc(
+                self.llm,
+                idx,
+                ordered[idx * size : (idx + 1) * size],
+                humanize=self.cfg.humanize,
+            )
             self.book.arcs.save(list(by_index.values()))
             self.ui.advance(detail=f"arc {idx + 1}")
         self.ui.end_phase()
@@ -489,7 +494,7 @@ class Engine:
         if not entry.reached("analyzed"):
             self._checkpoint()
             self.ui.step("Updating story memory")
-            summary = summarize_chapter(self.llm, chapter)
+            summary = summarize_chapter(self.llm, chapter, humanize=self.cfg.humanize)
             new_state = self._next_state(state, chapter, fallback_hook=plan.ending_hook)
             self.journal.put(number, "summary.json", asdict(summary))
             self.journal.put(number, "state.json", new_state.model_dump(mode="json"))
