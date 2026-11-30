@@ -9,7 +9,7 @@ from typing import Any
 from nextchap.ingest.master_book import Chapter
 from nextchap.llm.base import LLM
 from nextchap.memory.world_state import WorldState
-from nextchap.prompts import render
+from nextchap.prompts import raw, render
 from nextchap.retrieval.context import fit_text
 from nextchap.storage.atomic import atomic_write_json, read_json
 
@@ -85,10 +85,17 @@ class ArcStore:
         atomic_write_json(self.path, [asdict(a) for a in sorted(arcs, key=lambda a: a.index)])
 
 
-def summarize_chapter(llm: LLM, ch: Chapter) -> ChapterSummary:
+def _summary_system(humanize: bool) -> str:
+    system = render("analyst_system")
+    if humanize:
+        return f"{system}\n\n{raw('humanize_summary').strip()}"
+    return system
+
+
+def summarize_chapter(llm: LLM, ch: Chapter, *, humanize: bool = True) -> ChapterSummary:
     comp = llm.text(
         "analyst",
-        render("analyst_system"),
+        _summary_system(humanize),
         render(
             "summarize_chapter",
             number=ch.number,
@@ -101,11 +108,13 @@ def summarize_chapter(llm: LLM, ch: Chapter) -> ChapterSummary:
     return ChapterSummary(ch.number, ch.title, comp.text, ch.content_hash)
 
 
-def summarize_arc(llm: LLM, index: int, items: list[ChapterSummary]) -> ArcSummary:
+def summarize_arc(
+    llm: LLM, index: int, items: list[ChapterSummary], *, humanize: bool = True
+) -> ArcSummary:
     block = "\n\n".join(f"Chapter {s.number}: {s.summary}" for s in items if s.summary)
     comp = llm.text(
         "analyst",
-        render("analyst_system"),
+        _summary_system(humanize),
         render(
             "summarize_arc",
             arc_number=index + 1,
