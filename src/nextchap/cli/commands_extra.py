@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import shutil
@@ -20,14 +21,14 @@ from rich.text import Text
 from rich.tree import Tree
 
 from nextchap.config import (
-    KEYRING_SERVICE,
     PROJECT_CONFIG,
+    PROJECT_ENV,
     Settings,
     resolve_api_key,
-    user_config_path,
 )
 from nextchap.errors import ConfigError
 from nextchap.memory.world_state import WorldState
+from nextchap.storage.atomic import atomic_write_text
 
 JsonOpt = Annotated[bool, typer.Option("--json", help="Machine-readable output on stdout.")]
 
@@ -211,12 +212,12 @@ def models_cmd(
             ", ".join(r["fallbacks"]),
         )
     app_ctx.out.print(t)
-    app_ctx.err.print('[dim]Change a role in nextchap.toml, e.g. [models.writer] model = "…"[/]')
+    app_ctx.err.print('[dim]Change a role in nextchap.toml, e.g. \\[models.writer] model = "…"[/]')
 
 
-def _hf_cached(model: str) -> bool:
-    hub = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{model.replace('/', '--')}"
-    return hub.exists()
+def _hf_cached(model: str, cache_dir: Path) -> bool:
+    slug = f"models--{model.replace('/', '--')}"
+    return (cache_dir / slug).exists() or (cache_dir / "hub" / slug).exists()
 
 
 def _completion_file() -> Path | None:
@@ -297,7 +298,7 @@ def doctor_cmd(ctx: typer.Context, as_json: JsonOpt = False) -> None:
                 "Install the extra: uv sync --extra local-embed (or use remote)",
             )
         else:
-            cached = _hf_cached(r.embed_model)
+            cached = _hf_cached(r.embed_model, s.hf_cache_dir)
             add(
                 "Embeddings",
                 "ok",
@@ -369,13 +370,20 @@ def config_show(ctx: typer.Context, as_json: JsonOpt = False) -> None:
 
 @config_app.command("path", epilog="Example:\n  nextchap config path")
 def config_path(ctx: typer.Context) -> None:
-    """Show where settings are read from."""
+    """Show where settings and data live."""
     app_ctx = _app_ctx(ctx)
-    for label, p in (("project", Path.cwd() / PROJECT_CONFIG), ("user", user_config_path())):
+    s = app_ctx.settings
+    for label, p in (
+        ("config", Path.cwd() / PROJECT_CONFIG),
+        ("env", Path.cwd() / PROJECT_ENV),
+    ):
         app_ctx.out.print(
-            f"{label:8} {p} {'[green](exists)[/]' if p.exists() else '[dim](missing)[/]'}"
+            f"{label:8} {p} {'[green](exists)[/]' if p.exists() else '[dim](missing)[/]'}",
+            soft_wrap=True,
         )
-    app_ctx.out.print(f"{'data':8} {app_ctx.settings.data_root}")
+    app_ctx.out.print(f"{'data':8} {s.data_root}", soft_wrap=True)
+    app_ctx.out.print(f"{'cache':8} {s.cache_dir}", soft_wrap=True)
+    app_ctx.out.print(f"{'logs':8} {s.log_dir}", soft_wrap=True)
 
 
 def _toml_safe(value: Any) -> Any:
@@ -393,25 +401,27 @@ def _parse_value(raw: str) -> Any:
         return raw
 
 
-@config_app.command("set", epilog="Example:\n  nextchap config set defaults.chapters 3 --project")
+@config_app.command("set", epilog="Example:\n  nextchap config set defaults.chapters 3")
 def config_set(
     ctx: typer.Context,
     key: Annotated[str, typer.Argument(help="Dotted key, e.g. models.writer.model")],
     value: Annotated[str, typer.Argument(help="Value (JSON for numbers/lists/booleans)")],
     project: Annotated[
-        bool, typer.Option("--project", help="Write ./nextchap.toml instead of the user config.")
-    ] = False,
+        bool,
+        typer.Option("--project", hidden=True, help="Deprecated; always writes ./nextchap.toml."),
+    ] = True,
 ) -> None:
-    """Set a value in the user (or project) config file."""
+    """Set a value in ./nextchap.toml."""
     import tomli_w
 
+    _ = project
     app_ctx = _app_ctx(ctx)
     if key.split(".")[0] == "api_key":
         raise ConfigError(
-            "Refusing to store the API key in a config file.",
-            hint="Use `nextchap config set-key` or the OPENROUTER_API_KEY env var.",
+            "Refusing to store the API key in nextchap.toml.",
+            hint="Use `nextchap config set-key` (writes ./.env) or set OPENROUTER_API_KEY.",
         )
-    path = (Path.cwd() / PROJECT_CONFIG) if project else user_config_path()
+    path = Path.cwd() / PROJECT_CONFIG
     data: dict[str, Any] = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     node = data
     parts = key.split(".")
@@ -424,27 +434,39 @@ def config_set(
         Settings(**data)
     except ValidationError as exc:
         raise ConfigError(f"Invalid value for {key}: {exc.errors()[0]['msg']}") from exc
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(tomli_w.dumps(data), encoding="utf-8")
+    atomic_write_text(path, tomli_w.dumps(data))
     app_ctx.err.print(f"[green]✓[/] {key} = {node[parts[-1]]!r} in {path}")
+
+
+def _write_env_key(env_path: Path, key_name: str, value: str) -> None:
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    replaced = False
+    out: list[str] = []
+    for line in lines:
+        stripped = line.lstrip()
+        if stripped.startswith(f"{key_name}=") or stripped.startswith(f"export {key_name}="):
+            if not replaced:
+                out.append(f"{key_name}={value}")
+                replaced = True
+            continue
+        out.append(line)
+    if not replaced:
+        out.append(f"{key_name}={value}")
+    atomic_write_text(env_path, "\n".join(out) + "\n")
+    with contextlib.suppress(OSError):
+        env_path.chmod(0o600)
 
 
 @config_app.command("set-key", epilog="Example:\n  nextchap config set-key")
 def config_set_key(ctx: typer.Context) -> None:
-    """Store the OpenRouter API key in the OS keyring."""
+    """Store the OpenRouter API key in ./.env (git-ignored)."""
     app_ctx = _app_ctx(ctx)
-    try:
-        import keyring
-    except ImportError as exc:
-        raise ConfigError(
-            "The keyring extra is not installed.",
-            hint="uv sync --extra keyring, or export OPENROUTER_API_KEY / put it in a .env file.",
-        ) from exc
     secret = Prompt.ask("OpenRouter API key", password=True, console=app_ctx.err).strip()
     if not secret.startswith("sk-"):
         raise ConfigError("That does not look like an OpenRouter key (expected sk-or-…).")
-    keyring.set_password(KEYRING_SERVICE, "default", secret)
-    app_ctx.err.print(f"[green]✓[/] Stored {_mask(secret)} in the OS keyring.")
+    env_path = Path.cwd() / PROJECT_ENV
+    _write_env_key(env_path, "OPENROUTER_API_KEY", secret)
+    app_ctx.err.print(f"[green]✓[/] Stored {_mask(secret)} in {env_path}")
 
 
 def register(app: typer.Typer) -> None:

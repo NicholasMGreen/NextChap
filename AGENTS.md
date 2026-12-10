@@ -33,7 +33,7 @@ All four checks must pass before you finish a change. Tests never call the netwo
 
 ```
 src/nextchap/
-  config.py        pydantic-settings: flags > NEXTCHAP_* env > .env > ./nextchap.toml > user config
+  config.py        pydantic-settings: flags > NEXTCHAP_* env > .env > ./nextchap.toml
   models.py        OpenRouter /models registry (cached 24h) + offline fallback prices
   errors.py        NextChapError subclasses; each carries a user-facing `hint`
   llm/             client.py (httpx → OpenRouter: SSE streaming, retries, continuation,

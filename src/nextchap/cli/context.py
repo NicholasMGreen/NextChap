@@ -130,4 +130,7 @@ class AppContext:
             return None
         from nextchap.retrieval.rerank import QwenReranker
 
-        return QwenReranker(self.settings.retrieval.rerank_model)
+        return QwenReranker(
+            self.settings.retrieval.rerank_model,
+            cache_dir=self.settings.hf_cache_dir,
+        )

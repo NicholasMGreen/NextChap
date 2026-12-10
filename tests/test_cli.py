@@ -92,8 +92,8 @@ def test_unknown_book(cli) -> None:  # type: ignore[no-untyped-def]
 
 
 def test_config_set_and_show(cli, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
-    code, _, err = cli("config", "set", "generation.min_words", "1200", "--project")
-    assert code == 0
+    code, _, err = cli("config", "set", "generation.min_words", "1200")
+    assert code == 0, err
     assert "min_words = 1200" in (tmp_path / "nextchap.toml").read_text()
     code, out, _ = cli("config", "show", "--json")
     assert json.loads(out)["generation"]["min_words"] == 1200
@@ -103,8 +103,36 @@ def test_config_set_and_show(cli, tmp_path: Path) -> None:  # type: ignore[no-un
     assert code == 1 and "Invalid value" in err
     code, _, err = cli("config", "set", "api_key", "sk-or-x")
     assert code == 1
-    code, _, err = cli("config", "set", "defaults.chapters", "0", "--project")
+    code, _, err = cli("config", "set", "defaults.chapters", "0")
     assert code == 1 and "Invalid value" in err
+
+
+def test_config_path_and_set_key_are_repo_local(
+    cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    from nextchap.cli import commands_extra
+    from nextchap.config import Settings
+
+    s = Settings(data_dir=tmp_path / "data")
+    assert s.cache_dir == tmp_path / "data" / ".cache"
+    assert s.hf_cache_dir == tmp_path / "data" / ".cache" / "huggingface"
+    assert s.log_dir == tmp_path / "data" / "logs"
+
+    code, out, err = cli("config", "path")
+    assert code == 0, err
+    assert str(tmp_path / "nextchap.toml") in out
+    assert str(tmp_path / ".env") in out
+    assert str(tmp_path / "data" / ".cache") in out
+    assert "user" not in out
+
+    (tmp_path / ".env").write_text("OTHER_VAR=1\nOPENROUTER_API_KEY=sk-old\n", encoding="utf-8")
+    monkeypatch.setattr(commands_extra.Prompt, "ask", lambda *a, **k: "sk-or-test123456")
+    code, _, err = cli("config", "set-key")
+    assert code == 0, err
+    env_text = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "OTHER_VAR=1" in env_text
+    assert "OPENROUTER_API_KEY=sk-or-test123456" in env_text
+    assert "sk-old" not in env_text
 
 
 def test_models_offline_json(cli, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
@@ -115,6 +143,9 @@ def test_models_offline_json(cli, monkeypatch: pytest.MonkeyPatch) -> None:  # t
     data = json.loads(out)
     assert code == 0 and data["live"] is False
     assert {r["role"] for r in data["roles"]} == {"writer", "planner", "analyst", "critic"}
+
+    code, _, err = cli("models")
+    assert code == 0 and "[models.writer]" in err
 
 
 def test_budget_flag_stops_generation(cli, novel_txt: Path) -> None:  # type: ignore[no-untyped-def]

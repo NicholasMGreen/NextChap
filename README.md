@@ -84,7 +84,7 @@ nextchap fix [BOOK]              # diagnose + numbered repairs (index/state/clea
 nextchap export [BOOK] [-o PATH] [--template EPUB] [--check]
 nextchap models [--refresh]      # model per role, live price, availability
 nextchap doctor
-nextchap config show | path | set KEY VALUE [--project] | set-key
+nextchap config show | path | set KEY VALUE | set-key
 ```
 
 Older names (`books`, `state`, `index`, `clean`, `export epub`) still work as
@@ -97,7 +97,7 @@ reports whether completion is installed.
 
 ## Configuration
 
-Settings are layered, highest priority first: CLI flags, `NEXTCHAP_*` environment variables (nested with `__`, e.g. `NEXTCHAP_GENERATION__MIN_WORDS=1200`), `.env`, `./nextchap.toml`, then the user config (`nextchap config path`). Example `nextchap.toml`:
+Settings are layered, highest priority first: CLI flags, `NEXTCHAP_*` environment variables (nested with `__`, e.g. `NEXTCHAP_GENERATION__MIN_WORDS=1200`), `.env`, then `./nextchap.toml` (`nextchap config path`). All config, secrets, caches, logs, and book data stay inside the repo directory. Example `nextchap.toml`:
 
 ```toml
 [defaults]
@@ -182,7 +182,10 @@ novel_books/<book-id>/
   generated_chapters/       chapter_NNNN.md, _plan.md, _critic.json
   <source>_with_generated.epub
   index/                    vector index
+.cache/                     model registry + local HuggingFace embedding cache
 logs/nextchap.log           full debug log (tracebacks land here)
+nextchap.toml               local settings (git-ignored)
+.env                        API key (git-ignored)
 ```
 
 ## Upgrading from 1.x
