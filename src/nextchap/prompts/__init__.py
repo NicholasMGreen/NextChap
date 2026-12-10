@@ -6,7 +6,7 @@ from functools import cache
 from importlib import resources
 from string import Template
 
-PROMPT_VERSION = "2.2.0"
+PROMPT_VERSION = "2.3.0"
 
 
 @cache

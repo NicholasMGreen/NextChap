@@ -39,6 +39,7 @@ class LLM(Protocol):
         user: str,
         *,
         prefix: str = "",
+        few_shot: list[tuple[str, str]] | None = None,
         label: str = "",
         on_delta: DeltaCallback | None = None,
         max_tokens: int | None = None,

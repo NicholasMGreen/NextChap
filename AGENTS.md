@@ -10,12 +10,12 @@ The model setup is budget-only. Defaults live in `src/nextchap/config.py` (`Mode
 
 | Role | Model | Reasoning |
 |---|---|---|
-| writer | `anthropic/claude-haiku-5.5` | `none` |
+| writer | `z-ai/glm-5.3` | `none` |
 | critic | `anthropic/claude-haiku-5.5` | `none` |
 | planner | `deepseek/deepseek-v4.1-flash-1017` | `low` |
 | analyst | `deepseek/deepseek-v4.1-flash-1017` | `none` |
 
-Each model is the other's fallback. Don't hard-code model IDs anywhere else.
+Fallbacks chain across the budget models. Don't hard-code model IDs anywhere else.
 
 ## Commands
 

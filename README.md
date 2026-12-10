@@ -2,7 +2,7 @@
 
 Continue a web novel from an existing `.epub` or `.txt`. NextChap builds a long-term memory of the story, then plans, writes, checks and commits new chapters. It runs entirely in the terminal.
 
-- **Writer:** Claude Haiku 5.5 with thinking off. **Planner and analyst:** DeepSeek V4.1 Flash. All calls go through [OpenRouter](https://openrouter.ai), and each model falls back to the other.
+- **Writer:** Z.ai GLM 5.3 (`temperature=1.1`, `min_p=0.06`, `presence_penalty=0.15`, thinking off), anchored with multi-turn verbatim excerpts from your book. **Planner and analyst:** DeepSeek V4.1 Flash. **Critic:** Claude Haiku 5.5. All calls go through [OpenRouter](https://openrouter.ai) with automatic fallbacks.
 - **Story memory:**
   - chapter and arc summaries;
   - a structured world state with stable character and thread IDs, plus a snapshot per chapter;
@@ -112,14 +112,20 @@ export_epub = true       # was --no-epub
 target_words = [1800, 2400]
 min_words = 1200
 humanize = true          # voice rules in the writer prompt (see docs/humanize.md)
+voice_exemplars = 3      # verbatim book excerpts sent as multi-turn few-shot examples
+voice_pass = false       # optional voice-only rewrite pass after drafting
 max_cost = 1.00          # default --max-cost
 scene_separator = "* * *" # "" joins scenes without a break
 
 [models.writer]
-model = "anthropic/claude-haiku-5.5"
+model = "z-ai/glm-5.3"
 reasoning = "none"       # keep thinking off for prose
+temperature = 1.1
+top_p = 1.0
+min_p = 0.06
+presence_penalty = 0.15
 max_tokens = 6000
-fallbacks = ["deepseek/deepseek-v4.1-flash-1017"]
+fallbacks = ["anthropic/claude-haiku-5.5", "deepseek/deepseek-v4.1-flash-1017"]
 
 [retrieval]
 embed_backend = "local"  # local | remote

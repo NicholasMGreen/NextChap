@@ -51,8 +51,10 @@ from nextchap.pipeline.planner import plan_chapter
 from nextchap.pipeline.reporter import NullReporter, Reporter, ReviewHooks
 from nextchap.pipeline.writer import (
     extend_chapter,
+    extract_voice_exemplars,
     join_scenes,
     rewrite_scene,
+    voice_transfer_scene,
     word_count,
     write_scene,
 )
@@ -352,6 +354,7 @@ class Engine:
         state = self.book.world.load()
         recent = self._recent_chapters(number)
         recent_numbers = {c.number for c in recent}
+        exemplars = self._voice_exemplars(number, recent)
         base_prefix = self._base_prefix(state)
         writer_prefix = self._writer_prefix(state, recent)
         writer_system = render(
@@ -431,6 +434,7 @@ class Engine:
                         so_far_tokens=self.budget.so_far,
                         target_total=target_total,
                         last_hook=state.last_chapter_hook,
+                        few_shot=exemplars,
                         on_preview=preview,
                     )
                     scenes.append(text)
@@ -451,9 +455,26 @@ class Engine:
                         prefix=writer_prefix,
                         prose=prose,
                         min_words=self.cfg.min_words,
+                        few_shot=exemplars,
                         on_preview=preview_extend,
                     )
                     scenes[-1] = f"{scenes[-1]}\n\n{extra}"
+                    self.journal.put(number, "scenes.json", scenes)
+                if self.cfg.voice_pass:
+                    for idx in range(len(scenes)):
+                        self._checkpoint()
+                        self.ui.step(f"Voice pass {idx + 1}/{len(scenes)}")
+                        scenes[idx] = voice_transfer_scene(
+                            self.llm,
+                            chapter=number,
+                            plan=plan,
+                            index=idx,
+                            scenes=scenes,
+                            system=writer_system,
+                            prefix=writer_prefix,
+                            target_total=target_total,
+                            few_shot=exemplars,
+                        )
                     self.journal.put(number, "scenes.json", scenes)
                 self.journal.advance(entry, "written")
 
@@ -470,6 +491,7 @@ class Engine:
                     base_prefix,
                     recent_text,
                     target_total,
+                    exemplars,
                 )
             if self.review is not None:
                 action, text = self.review.review_chapter(number, join_scenes(scenes, sep))
@@ -507,6 +529,18 @@ class Engine:
         )
         return self.book.master().by_number().get(number, chapter)
 
+    def _voice_exemplars(self, before: int, fallback: list[Chapter]) -> list[tuple[str, str]]:
+        """Anchor the writer on original (human-written) chapters when available."""
+        if self.cfg.voice_exemplars <= 0:
+            return []
+        generated = set(self.book.meta().generated)
+        originals = [
+            c
+            for c in self.book.master().chapters
+            if c.number < before and c.number not in generated
+        ]
+        return extract_voice_exemplars(originals or fallback, count=self.cfg.voice_exemplars)
+
     def _critic_pass(
         self,
         number: int,
@@ -517,6 +551,7 @@ class Engine:
         base_prefix: str,
         recent_text: str,
         target_total: int,
+        exemplars: list[tuple[str, str]] | None = None,
     ) -> list[str]:
         sep = self.cfg.scene_separator
         prose = join_scenes(scenes, sep)
@@ -569,6 +604,7 @@ class Engine:
                     system=writer_system,
                     prefix=writer_prefix,
                     target_total=target_total,
+                    few_shot=exemplars,
                 )
             self.journal.put(number, "scenes.json", scenes)
         if report is not None and report.verdict != "ok":

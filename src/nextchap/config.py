@@ -21,6 +21,7 @@ Reasoning = Literal["none", "minimal", "low", "medium", "high"]
 
 HAIKU = "anthropic/claude-haiku-5.5"
 DEEPSEEK_FLASH = "deepseek/deepseek-v4.1-flash-1017"
+GLM_5_3 = "z-ai/glm-5.3"
 
 
 class RoleModel(BaseModel):
@@ -28,18 +29,25 @@ class RoleModel(BaseModel):
     reasoning: Reasoning | None = "none"
     temperature: float | None = None
     top_p: float | None = None
+    min_p: float | None = None
+    top_k: int | None = None
+    frequency_penalty: float | None = None
+    presence_penalty: float | None = None
+    repetition_penalty: float | None = None
     max_tokens: int = 4000
     fallbacks: list[str] = Field(default_factory=list)
 
 
 class ModelsConfig(BaseModel):
     writer: RoleModel = RoleModel(
-        model=HAIKU,
+        model=GLM_5_3,
         reasoning="none",
-        temperature=0.9,
-        top_p=0.95,
+        temperature=1.1,
+        top_p=1.0,
+        min_p=0.06,
+        presence_penalty=0.15,
         max_tokens=6000,
-        fallbacks=[DEEPSEEK_FLASH],
+        fallbacks=[HAIKU, DEEPSEEK_FLASH],
     )
     planner: RoleModel = RoleModel(
         model=DEEPSEEK_FLASH,
@@ -93,6 +101,8 @@ class GenerationConfig(BaseModel):
     max_prompt_tokens: int = 90_000
     critic: bool = True
     humanize: bool = True
+    voice_exemplars: int = Field(default=3, ge=0, le=5)
+    voice_pass: bool = False
     max_rewrites: int = 1
     max_continuations: int = 2
     max_cost: float | None = None

@@ -116,18 +116,40 @@ def test_stream_text_with_usage_and_preview() -> None:
     b = body(seen[0])
     assert b["stream"] is True
     assert b["usage"] == {"include": True}
-    assert b["models"] == ["anthropic/claude-haiku-5.5", "deepseek/deepseek-v4.1-flash-1017"]
+    assert b["models"] == [
+        "z-ai/glm-5.3",
+        "anthropic/claude-haiku-5.5",
+        "deepseek/deepseek-v4.1-flash-1017",
+    ]
     assert b["reasoning"] == {"effort": "none", "exclude": True}
-    # Anthropic models get an explicit cache breakpoint after the stable prefix
-    assert b["messages"][1]["content"][0]["cache_control"] == {"type": "ephemeral"}
+    assert b["temperature"] == 1.1
+    assert b["min_p"] == 0.06
+    assert b["presence_penalty"] == 0.15
     assert seen[0].headers["Authorization"] == "Bearer sk-or-test"
+
+
+def test_anthropic_prefix_caching_and_few_shot_turns() -> None:
+    client, seen, _ = make(lambda r: httpx.Response(200, content=sse(delta("ok", "stop"))))
+    client.text(
+        "critic",
+        "sys",
+        "user",
+        prefix="BIBLE",
+        few_shot=[("ex prompt", "ex prose")],
+    )
+    b = body(seen[0])
+    assert b["messages"][0] == {"role": "system", "content": "sys"}
+    assert b["messages"][1] == {"role": "user", "content": "ex prompt"}
+    assert b["messages"][2] == {"role": "assistant", "content": "ex prose"}
+    # Anthropic models get an explicit cache breakpoint after the stable prefix
+    assert b["messages"][3]["content"][0]["cache_control"] == {"type": "ephemeral"}
 
 
 def test_unsupported_params_are_not_sent() -> None:
     reg = ModelRegistry(
         {
-            "anthropic/claude-haiku-5.5": ModelInfo(
-                "anthropic/claude-haiku-5.5", supported_parameters={"max_tokens", "reasoning"}
+            "z-ai/glm-5.3": ModelInfo(
+                "z-ai/glm-5.3", supported_parameters={"max_tokens", "reasoning"}
             )
         },
         1.0,
@@ -138,6 +160,7 @@ def test_unsupported_params_are_not_sent() -> None:
     client.text("writer", "s", "u")
     b = body(seen[0])
     assert "temperature" not in b and "top_p" not in b
+    assert "min_p" not in b and "presence_penalty" not in b
     assert "reasoning" in b
 
 
@@ -229,7 +252,7 @@ def test_content_filter_falls_back_to_other_model() -> None:
     )
     client, seen, _ = make(lambda r: next(responses))
     assert client.text("writer", "s", "u").text == "dark prose"
-    assert body(seen[1])["model"] == "deepseek/deepseek-v4.1-flash-1017"
+    assert body(seen[1])["model"] == "anthropic/claude-haiku-5.5"
 
 
 def test_structured_native_and_validated() -> None:

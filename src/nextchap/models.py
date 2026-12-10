@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from nextchap.config import DEEPSEEK_FLASH, HAIKU, Settings
+from nextchap.config import DEEPSEEK_FLASH, GLM_5_3, HAIKU, Settings
 from nextchap.storage.atomic import atomic_write_json
 
 CACHE_TTL_SECONDS = 24 * 3600
@@ -48,11 +48,12 @@ class ModelInfo:
         )
 
 
-# Used when the registry can't be fetched (offline, dry runs). Verified 2026-10-29.
+# Used when the registry can't be fetched (offline, dry runs). Verified 2026-12-09.
 KNOWN_MODELS: dict[str, ModelInfo] = {
+    GLM_5_3: ModelInfo(GLM_5_3, "Z.ai: GLM 5.3", 1_048_576, 0.07e-6, 1.40e-6, 0.0689e-6),
     HAIKU: ModelInfo(HAIKU, "Claude Haiku 5.5", 1_000_000, 0.10e-6, 0.50e-6, 0.01e-6),
     DEEPSEEK_FLASH: ModelInfo(
-        DEEPSEEK_FLASH, "DeepSeek V4.1 Flash 1017", 1_048_576, 0.15e-6, 0.60e-6, 0.003e-6
+        DEEPSEEK_FLASH, "DeepSeek V4.1 Flash 1017", 1_048_576, 0.045e-6, 0.25e-6, 0.003e-6
     ),
 }
 
