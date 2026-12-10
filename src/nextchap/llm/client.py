@@ -165,15 +165,18 @@ class OpenRouterClient:
         user: str,
         *,
         prefix: str = "",
+        few_shot: list[tuple[str, str]] | None = None,
         label: str = "",
         on_delta: DeltaCallback | None = None,
         max_tokens: int | None = None,
     ) -> Completion:
         rc = self._role(role)
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": self._user_content(rc.model, prefix, user)},
-        ]
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
+        if few_shot:
+            for ex_user, ex_assistant in few_shot:
+                messages.append({"role": "user", "content": ex_user})
+                messages.append({"role": "assistant", "content": ex_assistant})
+        messages.append({"role": "user", "content": self._user_content(rc.model, prefix, user)})
         limit = max_tokens or rc.max_tokens
         comp = self._call(role, rc, messages, limit, label=label, on_delta=on_delta)
 
@@ -367,10 +370,18 @@ class OpenRouterClient:
         chain = models if models else [rc.model, *rc.fallbacks]
         if len(chain) > 1:
             body["models"] = chain
-        if rc.temperature is not None and self.registry.supports(primary, "temperature"):
-            body["temperature"] = rc.temperature
-        if rc.top_p is not None and self.registry.supports(primary, "top_p"):
-            body["top_p"] = rc.top_p
+        for param in (
+            "temperature",
+            "top_p",
+            "min_p",
+            "top_k",
+            "frequency_penalty",
+            "presence_penalty",
+            "repetition_penalty",
+        ):
+            val = getattr(rc, param)
+            if val is not None and self.registry.supports(primary, param):
+                body[param] = val
         if rc.reasoning is not None and self.registry.supports(primary, "reasoning"):
             body["reasoning"] = {"effort": rc.reasoning, "exclude": True}
         if fmt is not None:

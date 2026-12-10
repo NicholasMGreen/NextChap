@@ -55,6 +55,7 @@ class FakeLLM:
         self.meter = meter or CostMeter()
         self.calls: list[tuple[str, str]] = []
         self.prompts: list[tuple[str, str, str]] = []
+        self.few_shots: list[tuple[str, list[tuple[str, str]]]] = []
         self.scene_words = scene_words
         self.critic_verdict = critic_verdict
         self.cost_per_call = cost_per_call
@@ -87,12 +88,15 @@ class FakeLLM:
         user: str,
         *,
         prefix: str = "",
+        few_shot: list[tuple[str, str]] | None = None,
         label: str = "",
         on_delta: Any = None,
         max_tokens: int | None = None,
     ) -> Completion:
         self._record(role, label, system, user)
-        if label.startswith(("write:", "extend:", "rewrite:")):
+        if few_shot:
+            self.few_shots.append((label, list(few_shot)))
+        if label.startswith(("write:", "extend:", "rewrite:", "voice:")):
             out = prose(self.scene_words, label)
             if on_delta:
                 on_delta(out[: len(out) // 2])

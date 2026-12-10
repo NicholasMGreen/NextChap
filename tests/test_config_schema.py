@@ -126,7 +126,10 @@ def test_ge_constraints_read_from_metadata() -> None:
     assert "defaults.chapters" in ges
     assert "defaults.max_cost" in ges
     for s in DESCRIPTORS:
-        assert s.maximum is None, s.key  # no le constraints exist today
+        if s.key == "generation.voice_exemplars":
+            assert s.maximum == 5.0
+        else:
+            assert s.maximum is None, s.key
 
 
 def test_descriptors_order_matches_sections() -> None:

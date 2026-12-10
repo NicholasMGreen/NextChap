@@ -15,7 +15,7 @@ from rich.console import Console
 from nextchap.cli import settings_browser
 from nextchap.cli.context import AppContext
 from nextchap.cli.settings_browser import model_ids, run_settings_browser
-from nextchap.config import DEEPSEEK_FLASH, HAIKU, Settings
+from nextchap.config import DEEPSEEK_FLASH, GLM_5_3, HAIKU, Settings
 from nextchap.config_schema import DESCRIPTORS
 
 _VISIBLE = [s for s in DESCRIPTORS if s.section != "security"]
@@ -275,8 +275,8 @@ class TestModelIds:
         settings = Settings(data_dir=tmp_path / "data")
         ids = model_ids(settings)
         # The four configured role models come first (writer, planner, analyst, critic).
-        assert ids[0] == DEEPSEEK_FLASH and ids[1] == HAIKU
-        assert set(ids) == {DEEPSEEK_FLASH, HAIKU}
+        assert ids[:3] == [GLM_5_3, DEEPSEEK_FLASH, HAIKU]
+        assert set(ids) == {GLM_5_3, DEEPSEEK_FLASH, HAIKU}
 
     def test_never_touches_the_network(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -286,7 +286,7 @@ class TestModelIds:
 
         monkeypatch.setattr(httpx, "Client", _boom)
         settings = Settings(data_dir=tmp_path / "data")
-        assert set(model_ids(settings)) == {DEEPSEEK_FLASH, HAIKU}
+        assert set(model_ids(settings)) == {GLM_5_3, DEEPSEEK_FLASH, HAIKU}
 
     def test_cache_union_and_cap(self, tmp_path: Path, _cache_dir: Path) -> None:
         payload = {
@@ -299,11 +299,11 @@ class TestModelIds:
         ids = model_ids(settings)
 
         assert len(ids) == 15
-        assert ids[0] == DEEPSEEK_FLASH and ids[1] == HAIKU
-        assert "vendor/model-00" in ids and "vendor/model-12" in ids
-        assert "vendor/model-13" not in ids
+        assert ids[:3] == [GLM_5_3, DEEPSEEK_FLASH, HAIKU]
+        assert "vendor/model-00" in ids and "vendor/model-11" in ids
+        assert "vendor/model-12" not in ids
 
     def test_corrupt_cache_is_tolerated(self, tmp_path: Path, _cache_dir: Path) -> None:
         (_cache_dir / "models.json").write_text("not json{{", encoding="utf-8")
         settings = Settings(data_dir=tmp_path / "data")
-        assert set(model_ids(settings)) == {DEEPSEEK_FLASH, HAIKU}
+        assert set(model_ids(settings)) == {GLM_5_3, DEEPSEEK_FLASH, HAIKU}

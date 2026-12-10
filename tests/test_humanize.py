@@ -145,7 +145,7 @@ def test_humanize_prompt_covers_texture_and_over_correction() -> None:
 
 
 def test_humanize_prompt_has_no_placeholders() -> None:
-    assert PROMPT_VERSION == "2.2.0"
+    assert PROMPT_VERSION == "2.3.0"
     assert "$" not in raw("humanize")
     assert "$" not in raw("humanize_summary")
 
@@ -216,3 +216,39 @@ def test_humanize_findings_reach_the_critic(
     engine.generate(1)
     critic_prompts = [u for role, _, u in fake.prompts if role == "critic"]
     assert critic_prompts and all(finding in u for u in critic_prompts)
+
+
+def test_scene_brief_converts_bullets_to_prose() -> None:
+    from nextchap.pipeline.writer import scene_brief
+
+    block = (
+        "Scene 1: Rainy Courtyard\n"
+        "Characters: Lin Feng, Elder Mo\n"
+        "Purpose: Reveal the forged seal\n"
+        "Target words: 500\n"
+        "Beats:\n"
+        "- Lin Feng confronts Elder Mo\n"
+        "- The seal cracks in half\n"
+    )
+    brief = scene_brief(block)
+    assert "Rainy Courtyard" in brief
+    assert "Lin Feng, Elder Mo" in brief
+    assert "What happens in order:" in brief
+    assert "\n-" not in brief
+
+
+def test_voice_exemplars_and_optional_voice_pass(
+    imported: tuple[Engine, FakeLLM, Book],
+) -> None:
+    from nextchap.pipeline.writer import extract_voice_exemplars
+
+    engine, fake, book = imported
+    exemplars = extract_voice_exemplars(book.master().chapters, count=3)
+    assert len(exemplars) == 3
+    assert all(len(ex_u) > 0 and len(ex_a) > 50 for ex_u, ex_a in exemplars)
+
+    fake.few_shots.clear()
+    engine.cfg.voice_pass = True
+    engine.generate(1)
+    assert any(lbl.startswith("write:") and len(fs) == 3 for lbl, fs in fake.few_shots)
+    assert len(fake.labels("voice:")) == 3
