@@ -40,6 +40,20 @@ TELLS: tuple[str, ...] = (
     "embark",
     "bolster",
     "garner",
+    "pivotal",
+    "crucial",
+    "underscore",
+    "showcase",
+    "interplay",
+    "deep dive",
+    "stands as a",
+    "serves as a",
+    "indelible mark",
+    "plays a key role",
+    "setting the stage for",
+    "evolving landscape",
+    "let that sink in",
+    "read that again",
 )
 
 MIN_SENTENCES = 8
@@ -79,7 +93,7 @@ OPENER_ALLOWED = frozenset(
     }
 )
 
-_PIVOT = re.compile(r"\bnot\s+(?:just|only)\b", re.IGNORECASE)
+_PIVOT = re.compile(r"\bnot\s+(?:just|only|merely)\b", re.IGNORECASE)
 _SENTENCE = re.compile(r"[^.!?…]+[.!?…]*")
 _FIRST_WORD = re.compile(r"[A-Za-z']+")
 # A scene separator line ("* * *", "---") is not a sentence boundary worth trusting.

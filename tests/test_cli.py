@@ -92,8 +92,8 @@ def test_unknown_book(cli) -> None:  # type: ignore[no-untyped-def]
 
 
 def test_config_set_and_show(cli, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
-    code, _, err = cli("config", "set", "generation.min_words", "1200", "--project")
-    assert code == 0
+    code, _, err = cli("config", "set", "generation.min_words", "1200")
+    assert code == 0, err
     assert "min_words = 1200" in (tmp_path / "nextchap.toml").read_text()
     code, out, _ = cli("config", "show", "--json")
     assert json.loads(out)["generation"]["min_words"] == 1200
@@ -103,8 +103,36 @@ def test_config_set_and_show(cli, tmp_path: Path) -> None:  # type: ignore[no-un
     assert code == 1 and "Invalid value" in err
     code, _, err = cli("config", "set", "api_key", "sk-or-x")
     assert code == 1
-    code, _, err = cli("config", "set", "defaults.chapters", "0", "--project")
+    code, _, err = cli("config", "set", "defaults.chapters", "0")
     assert code == 1 and "Invalid value" in err
+
+
+def test_config_path_and_set_key_are_repo_local(
+    cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    from nextchap.cli import commands_extra
+    from nextchap.config import Settings
+
+    s = Settings(data_dir=tmp_path / "data")
+    assert s.cache_dir == tmp_path / "data" / ".cache"
+    assert s.hf_cache_dir == tmp_path / "data" / ".cache" / "huggingface"
+    assert s.log_dir == tmp_path / "data" / "logs"
+
+    code, out, err = cli("config", "path")
+    assert code == 0, err
+    assert str(tmp_path / "nextchap.toml") in out
+    assert str(tmp_path / ".env") in out
+    assert str(tmp_path / "data" / ".cache") in out
+    assert "user" not in out
+
+    (tmp_path / ".env").write_text("OTHER_VAR=1\nOPENROUTER_API_KEY=sk-old\n", encoding="utf-8")
+    monkeypatch.setattr(commands_extra.Prompt, "ask", lambda *a, **k: "sk-or-test123456")
+    code, _, err = cli("config", "set-key")
+    assert code == 0, err
+    env_text = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "OTHER_VAR=1" in env_text
+    assert "OPENROUTER_API_KEY=sk-or-test123456" in env_text
+    assert "sk-old" not in env_text
 
 
 def test_models_offline_json(cli, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
@@ -115,6 +143,9 @@ def test_models_offline_json(cli, monkeypatch: pytest.MonkeyPatch) -> None:  # t
     data = json.loads(out)
     assert code == 0 and data["live"] is False
     assert {r["role"] for r in data["roles"]} == {"writer", "planner", "analyst", "critic"}
+
+    code, _, err = cli("models")
+    assert code == 0 and "[models.writer]" in err
 
 
 def test_budget_flag_stops_generation(cli, novel_txt: Path) -> None:  # type: ignore[no-untyped-def]
@@ -367,16 +398,11 @@ def test_config_keys_lists_schema(cli, monkeypatch: pytest.MonkeyPatch) -> None:
     assert code == 0 and "models.writer.model" in out and "api_key" in out
 
 
-def test_config_get_sources_and_unknown(
-    cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
-    from nextchap import config_file
-
-    monkeypatch.setattr(config_file, "user_config_path", lambda: tmp_path / "no-user-config.toml")
+def test_config_get_sources_and_unknown(cli, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     code, out, _ = cli("config", "get", "generation.min_words")
     assert code == 0 and "generation.min_words = 900 (default, default 900)" in out
 
-    code, _, err = cli("config", "set", "generation.min_words", "1200", "--project")
+    code, _, err = cli("config", "set", "generation.min_words", "1200")
     assert code == 0, err
     code, out, _ = cli("config", "get", "generation.min_words")
     assert code == 0 and "generation.min_words = 1200 (project, default 900)" in out
@@ -391,15 +417,12 @@ def test_config_get_sources_and_unknown(
 
 
 def test_config_list_changed_and_all(cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
-    from nextchap import config_file
-
-    monkeypatch.setattr(config_file, "user_config_path", lambda: tmp_path / "no-user-config.toml")
     monkeypatch.delenv("NEXTCHAP_RETRIEVAL__EMBED_BACKEND", raising=False)
 
     code, out, _ = cli("config", "list")
     assert code == 0 and "Nothing changed from the defaults." in out and "--all" in out
 
-    code, _, err = cli("config", "set", "generation.min_words", "1200", "--project")
+    code, _, err = cli("config", "set", "generation.min_words", "1200")
     assert code == 0, err
     code, out, _ = cli("config", "list")
     assert code == 0 and "generation.min_words" in out and "project" in out
@@ -418,39 +441,30 @@ def test_config_list_changed_and_all(cli, tmp_path: Path, monkeypatch: pytest.Mo
 def test_config_set_atomic_with_backup_and_restore(
     cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:  # type: ignore[no-untyped-def]
-    from nextchap import config_file
-
-    monkeypatch.setattr(config_file, "user_config_path", lambda: tmp_path / "no-user-config.toml")
-
     def boom(self: Path, text: str, encoding: str = "utf-8") -> int:
         raise AssertionError("config set must write through storage.atomic, not Path.write_text")
 
     monkeypatch.setattr(Path, "write_text", boom)
-    code, _, err = cli("config", "set", "generation.min_words", "1200", "--project")
+    code, _, err = cli("config", "set", "generation.min_words", "1200")
     assert code == 0, err
     toml = tmp_path / "nextchap.toml"
     assert not toml.with_name("nextchap.toml.bak").exists()  # first write has nothing to back up
 
     monkeypatch.setattr(Path, "write_text", boom)  # re-arm in case a prior write replaced it
-    code, _, err = cli("config", "set", "generation.min_words", "1300", "--project")
+    code, _, err = cli("config", "set", "generation.min_words", "1300")
     assert code == 0, err
     assert toml.with_name("nextchap.toml.bak").exists()
     assert "min_words = 1200" in toml.with_name("nextchap.toml.bak").read_text()
 
-    code, _, err = cli("config", "unset", "generation.min_words", "--project", "--restore")
+    code, _, err = cli("config", "unset", "generation.min_words", "--restore")
     assert code == 0, err
     assert "min_words = 1200" in toml.read_text()
 
 
-def test_config_unset_absent_key_is_clean(
-    cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
-    from nextchap import config_file
-
-    monkeypatch.setattr(config_file, "user_config_path", lambda: tmp_path / "no-user-config.toml")
-    code, out, _ = cli("config", "unset", "generation.min_words", "--project")
+def test_config_unset_absent_key_is_clean(cli) -> None:  # type: ignore[no-untyped-def]
+    code, out, _ = cli("config", "unset", "generation.min_words")
     assert code == 0 and "not set" in out
-    code, _, err = cli("config", "unset", "generation.min_words", "--project", "--restore")
+    code, _, err = cli("config", "unset", "generation.min_words", "--restore")
     assert code == 1 and "No backup" in err
 
 
@@ -459,14 +473,12 @@ def test_config_edit_validates_before_saving(
 ) -> None:  # type: ignore[no-untyped-def]
     import click
 
-    from nextchap import config_file
     from nextchap.cli import commands_extra
 
-    monkeypatch.setattr(config_file, "user_config_path", lambda: tmp_path / "no-user-config.toml")
     toml = tmp_path / "nextchap.toml"
 
     monkeypatch.setattr(click, "edit", lambda *a, **k: "[defaults]\nchapters = 2\n")
-    code, _, err = cli("config", "edit", "--project")
+    code, _, err = cli("config", "edit")
     assert code == 0, err
     assert "chapters = 2" in toml.read_text()
     code, out, _ = cli("config", "get", "defaults.chapters")
@@ -474,17 +486,17 @@ def test_config_edit_validates_before_saving(
 
     good = toml.read_text()
     monkeypatch.setattr(click, "edit", lambda *a, **k: "[defaults]\nchapters = 0\n")
-    code, _, err = cli("config", "edit", "--project")
+    code, _, err = cli("config", "edit")
     assert code == 1 and "Invalid value" in err
     assert toml.read_text() == good  # the invalid edit left the file untouched
 
     monkeypatch.setattr(click, "edit", lambda *a, **k: 'api_key = "sk-or-x"\n')
-    code, _, err = cli("config", "edit", "--project")
+    code, _, err = cli("config", "edit")
     assert code == 1 and "Refusing to store the API key" in err
     assert toml.read_text() == good
 
     monkeypatch.setattr(commands_extra.click, "edit", lambda *a, **k: None)
-    code, _, err = cli("config", "edit", "--project")
+    code, _, err = cli("config", "edit")
     assert code == 0 and "No changes" in err
 
 

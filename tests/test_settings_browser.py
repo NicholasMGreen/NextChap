@@ -12,7 +12,6 @@ import httpx
 import pytest
 from rich.console import Console
 
-from nextchap import config as config_mod
 from nextchap.cli import settings_browser
 from nextchap.cli.context import AppContext
 from nextchap.cli.settings_browser import model_ids, run_settings_browser
@@ -29,19 +28,16 @@ def _hash_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _layers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point both config layers at tmp_path so no real user config is touched."""
-    user = tmp_path / "user-config.toml"
-    monkeypatch.setattr(config_mod, "user_config_path", lambda: user)
-    monkeypatch.setattr(settings_browser.config_file, "user_config_path", lambda: user)
-    monkeypatch.setattr(settings_browser.config_file, "PROJECT_CONFIG", tmp_path / "nextchap.toml")
-    return user
+    """Point the repo-local config file at tmp_path/nextchap.toml."""
+    project = tmp_path / "nextchap.toml"
+    monkeypatch.setattr(settings_browser.config_file, "PROJECT_CONFIG", project)
+    return project
 
 
 @pytest.fixture(autouse=True)
-def _cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    cache = tmp_path / "cache"
-    cache.mkdir()
-    monkeypatch.setattr(config_mod.platformdirs, "user_cache_dir", lambda _name: str(cache))
+def _cache_dir(tmp_path: Path) -> Path:
+    cache = tmp_path / "data" / ".cache"
+    cache.mkdir(parents=True, exist_ok=True)
     return cache
 
 
@@ -102,9 +98,9 @@ class TestTable:
         text = _text(err)
         assert f"NextChap settings · {len(_VISIBLE)} keys ·" in text
         assert "── Data location" in text and "data_dir" in text
-        # A value supplied by the user layer: user source, changed from default.
+        # A value supplied by nextchap.toml: project source, changed from default.
         review_line = _line(text, "defaults.review")
-        assert "user" in review_line and "*" in review_line
+        assert "project" in review_line and "*" in review_line
         # An env var wins: env source, changed from default.
         embed_line = _line(text, "retrieval.embed_backend")
         assert "env" in embed_line and "*" in embed_line
@@ -163,13 +159,13 @@ class TestTable:
 
 
 class TestEdit:
-    def test_write_to_user_layer_and_backup(
+    def test_write_to_project_layer_and_backup(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _layers: Path
     ) -> None:
         original = "[defaults]\nreview = true\n"
         _layers.write_text(original, encoding="utf-8")
         ctx, _, err = _ctx(tmp_path)
-        _patch_ask(monkeypatch, [str(_row("generation.min_words")), "1200", "u", "q"])
+        _patch_ask(monkeypatch, [str(_row("generation.min_words")), "1200", "q"])
 
         run_settings_browser(ctx)
 
@@ -198,7 +194,7 @@ class TestEdit:
         original = "[defaults]\nmax_cost = 2.5\nreview = true\n"
         _layers.write_text(original, encoding="utf-8")
         ctx, _, err = _ctx(tmp_path)
-        _patch_ask(monkeypatch, [str(_row("defaults.max_cost")), "", "u", "q"])
+        _patch_ask(monkeypatch, [str(_row("defaults.max_cost")), "", "q"])
 
         run_settings_browser(ctx)
 
@@ -207,18 +203,16 @@ class TestEdit:
         assert data["defaults"]["review"] is True
         assert "✓ defaults.max_cost = (unset)" in _text(err)
 
-    def test_write_to_project_layer(
+    def test_toggle_bool_in_project_layer(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _layers: Path
     ) -> None:
         _layers.write_text("[defaults]\nreview = true\n", encoding="utf-8")
         ctx, _, err = _ctx(tmp_path)
-        _patch_ask(monkeypatch, [str(_row("defaults.review")), "n", "p", "q"])
+        _patch_ask(monkeypatch, [str(_row("defaults.review")), "n", "q"])
 
         run_settings_browser(ctx)
 
-        project = tmp_path / "nextchap.toml"
-        assert _load(project) == {"defaults": {"review": False}}
-        assert _load(_layers) == {"defaults": {"review": True}}  # user layer untouched
+        assert _load(_layers) == {"defaults": {"review": False}}
         assert "✓ defaults.review = false" in _text(err)
 
     def test_env_shadow_warning(
@@ -227,7 +221,7 @@ class TestEdit:
         monkeypatch.setenv("NEXTCHAP_GENERATION__MIN_WORDS", "2000")
         _layers.write_text("[defaults]\nreview = true\n", encoding="utf-8")
         ctx, _, err = _ctx(tmp_path)
-        _patch_ask(monkeypatch, [str(_row("generation.min_words")), "1200", "u", "q"])
+        _patch_ask(monkeypatch, [str(_row("generation.min_words")), "1200", "q"])
 
         run_settings_browser(ctx)
 

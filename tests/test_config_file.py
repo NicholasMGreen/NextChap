@@ -174,13 +174,10 @@ def test_env_var_name_nested() -> None:
 def test_source_of_precedence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     project = tmp_path / "nextchap.toml"
-    user = tmp_path / "user" / "config.toml"
     monkeypatch.setattr(config_file, "PROJECT_CONFIG", Path("nextchap.toml"))
-    monkeypatch.setattr(config_file, "user_config_path", lambda: user)
     key = "generation.min_words"
 
     make_layer(project, {key.split(".")[0]: {key.split(".")[1]: 1500}})
-    make_layer(user, {key.split(".")[0]: {key.split(".")[1]: 1600}})
     (tmp_path / ".env").write_text(f"{env_var_name(key)}=1700\n", encoding="utf-8")
     env = {env_var_name(key): "1800"}
 
@@ -191,19 +188,16 @@ def test_source_of_precedence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert source_of(key, cwd=tmp_path, environ={}) == "project"
 
     project.unlink()
-    assert source_of(key, cwd=tmp_path, environ={}) == "user"
-
-    user.unlink()
     assert source_of(key, cwd=tmp_path, environ={}) == "default"
 
 
-def test_layer_path_uses_project_or_user(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_layer_path_always_uses_project_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.chdir(tmp_path)
-    user = tmp_path / "user" / "config.toml"
-    monkeypatch.setattr(config_file, "user_config_path", lambda: user)
     assert layer_path(True, cwd=tmp_path) == tmp_path / "nextchap.toml"
     assert layer_path(True) == Path.cwd() / "nextchap.toml"
-    assert layer_path(False) == user
+    assert layer_path(False, cwd=tmp_path) == tmp_path / "nextchap.toml"
 
 
 def test_env_shadow_hit_and_miss(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

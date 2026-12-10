@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from nextchap.errors import ConfigError
@@ -16,7 +17,9 @@ _SUFFIX = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
 
 class QwenReranker:
-    def __init__(self, model_name: str, max_length: int = 4096) -> None:
+    def __init__(
+        self, model_name: str, max_length: int = 4096, cache_dir: Path | None = None
+    ) -> None:
         try:
             import torch
             from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -26,8 +29,12 @@ class QwenReranker:
                 hint="uv sync --extra rerank   (or set retrieval.rerank = false)",
             ) from exc
         self._torch: Any = torch
-        self._tok: Any = AutoTokenizer.from_pretrained(model_name, padding_side="left")
-        model: Any = AutoModelForCausalLM.from_pretrained(model_name)
+        kwargs: dict[str, Any] = {}
+        if cache_dir is not None:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            kwargs["cache_dir"] = str(cache_dir)
+        self._tok: Any = AutoTokenizer.from_pretrained(model_name, padding_side="left", **kwargs)
+        model: Any = AutoModelForCausalLM.from_pretrained(model_name, **kwargs)
         self._model = model.eval()
         self._yes = self._tok.convert_tokens_to_ids("yes")
         self._no = self._tok.convert_tokens_to_ids("no")

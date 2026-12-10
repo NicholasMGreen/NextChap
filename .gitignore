@@ -29,5 +29,6 @@ build/
 .coverage
 htmlcov/
 
-# CLI logs (data root is the project directory)
+# CLI logs and caches (data root is the project directory)
 logs/
+.cache/

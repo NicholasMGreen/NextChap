@@ -88,7 +88,7 @@ nextchap config                  # settings browser: filter, pick a setting, edi
 nextchap config list [--all] [--section models] [--json]
 nextchap config get KEY [--json] # value, and which layer supplied it
 nextchap config keys [--json]    # every setting: type, default, allowed values, help
-nextchap config set KEY VALUE [--project] | unset KEY [--restore]
+nextchap config set KEY VALUE | unset KEY [--restore]
 nextchap config show | path | edit | set-key
 ```
 
@@ -102,32 +102,31 @@ reports whether completion is installed.
 
 ## Configuration
 
-Settings are layered, highest priority first: CLI flags, `NEXTCHAP_*` environment variables (nested with `__`, e.g. `NEXTCHAP_GENERATION__MIN_WORDS=1200`), `.env`, `./nextchap.toml`, then the user config (`nextchap config path`).
+Settings are layered, highest priority first: CLI flags, `NEXTCHAP_*` environment variables (nested with `__`, e.g. `NEXTCHAP_GENERATION__MIN_WORDS=1200`), `.env`, then `./nextchap.toml` (`nextchap config path`). All config, secrets, caches, logs, and book data stay inside the repo directory.
 
 `nextchap config` with no arguments opens the settings browser:
 
 ```
-NextChap settings · 64 keys · ~/Library/Application Support/nextchap/config.toml
+NextChap settings · 64 keys · ./nextchap.toml
  #  Key                              Value              Source
  ── Models per role
  1  models.writer.model               deepseek/deepseek…  default
  2  models.writer.temperature         0.9                 default
  ── Defaults
- 3  defaults.chapters                 3                   user
+ 3  defaults.chapters                 3                   project
 
 1-64 · /filter · [w]here nextchap.toml is · ? help · [q]uit
 ```
 
 Every setting is listed with its current value and the layer that supplied
-it (`default`, `user`, `project`, `dotenv`, `env`) — which is the answer to
+it (`default`, `project`, `dotenv`, `env`) — which is the answer to
 "why is this value not what I set". Type `/review` to filter by key or by
 help text, pick a row by number, and edit it in place: booleans are `y/n`,
 ranges and allowed values are checked *before* the write, `models.*.model` is
 chosen from a numbered list of known model ids instead of typed, and a blank
 line unsets an optional setting. A rejected value returns you to the table
 with the error, so the browser never exits mid-edit. `nextchap config --section
-models` opens it already filtered to one section, and `--project` pins writes
-to `./nextchap.toml` instead of asking.
+models` opens it already filtered to one section.
 
 When there is no terminal — a pipe, a script, CI — the browser prompts nothing
 and prints the settings that differ from the defaults, then exits 0.
@@ -138,19 +137,19 @@ Scripts and agents use the verbs instead; they are the same operations:
 nextchap config list                 # only settings that differ from the defaults
 nextchap config list --all --json    # every setting, machine-readable
 nextchap config get generation.min_words   # value, source, declared default
-nextchap config set models.writer.reasoning low --project
+nextchap config set models.writer.reasoning low
 nextchap config unset retrieval.rerank --restore   # one-step undo
 nextchap config keys --json          # the schema: type, default, choices, help
-nextchap config edit --project       # $EDITOR, validated on save
+nextchap config edit                 # $EDITOR, validated on save
 ```
 
 `config set` validates the key against the registry, so a typo is refused
 (`config keys` lists them all) instead of silently writing a setting nothing
 reads. Writes are atomic, validated against the whole `Settings` model before
-they replace the file, and leave a `<file>.bak` behind for `unset --restore`.
-If an environment variable still overrides the value you just wrote, the CLI
-says so by name instead of letting you wonder — and `doctor` lists every env
-var that is hiding a config file. Example `nextchap.toml`:
+they replace `./nextchap.toml`, and leave a `nextchap.toml.bak` behind for
+`unset --restore`. If an environment variable still overrides the value you
+just wrote, the CLI says so by name instead of letting you wonder — and
+`doctor` lists every env var that is hiding a config file. Example `nextchap.toml`:
 
 ```toml
 [defaults]
@@ -235,7 +234,10 @@ novel_books/<book-id>/
   generated_chapters/       chapter_NNNN.md, _plan.md, _critic.json
   <source>_with_generated.epub
   index/                    vector index
+.cache/                     model registry + local HuggingFace embedding cache
 logs/nextchap.log           full debug log (tracebacks land here)
+nextchap.toml               local settings (git-ignored)
+.env                        API key (git-ignored)
 ```
 
 ## Upgrading from 1.x

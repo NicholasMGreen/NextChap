@@ -1,11 +1,10 @@
-"""Settings: CLI flags > env (NEXTCHAP_*) > .env > ./nextchap.toml > user config.toml > defaults."""
+"""Settings: CLI flags > env (NEXTCHAP_*) > .env > ./nextchap.toml > defaults."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Literal
 
-import platformdirs
 from pydantic import AliasChoices, BaseModel, Field, SecretStr
 from pydantic_settings import (
     BaseSettings,
@@ -16,6 +15,7 @@ from pydantic_settings import (
 
 APP_NAME = "nextchap"
 PROJECT_CONFIG = Path("nextchap.toml")
+PROJECT_ENV = Path(".env")
 
 Reasoning = Literal["none", "minimal", "low", "medium", "high"]
 
@@ -168,25 +168,24 @@ class Settings(BaseSettings):
             env_settings,
             dotenv_settings,
             TomlConfigSettingsSource(settings_cls, toml_file=PROJECT_CONFIG),
-            TomlConfigSettingsSource(settings_cls, toml_file=user_config_path()),
         )
 
     @property
     def data_root(self) -> Path:
-        """Project-local data root: books land in <root>/novel_books, logs in <root>/logs."""
+        """Repo-local data root: books in <root>/novel_books, cache in <root>/.cache, logs in <root>/logs."""
         return self.data_dir or Path.cwd()
 
     @property
     def cache_dir(self) -> Path:
-        return Path(platformdirs.user_cache_dir(APP_NAME))
+        return self.data_root / ".cache"
+
+    @property
+    def hf_cache_dir(self) -> Path:
+        return self.cache_dir / "huggingface"
 
     @property
     def log_dir(self) -> Path:
         return self.data_root / "logs"
-
-
-def user_config_path() -> Path:
-    return Path(platformdirs.user_config_dir(APP_NAME)) / "config.toml"
 
 
 KEYRING_SERVICE = "nextchap-openrouter"

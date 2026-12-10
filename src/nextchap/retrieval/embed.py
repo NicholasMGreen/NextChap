@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from pathlib import Path
 from typing import Any
 
 from nextchap.config import Settings
@@ -17,7 +18,7 @@ QUERY_INSTRUCTION = (
 
 
 class LocalEmbedder:
-    def __init__(self, model_name: str) -> None:
+    def __init__(self, model_name: str, cache_dir: Path | None = None) -> None:
         try:
             from sentence_transformers import SentenceTransformer
         except ImportError as exc:
@@ -26,7 +27,11 @@ class LocalEmbedder:
                 hint='uv sync --extra local-embed   (or set retrieval.embed_backend = "remote")',
             ) from exc
         self.name = model_name
-        self._model: Any = SentenceTransformer(model_name)
+        kwargs: dict[str, Any] = {}
+        if cache_dir is not None:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            kwargs["cache_folder"] = str(cache_dir)
+        self._model: Any = SentenceTransformer(model_name, **kwargs)
         self._is_qwen = "qwen3-embedding" in model_name.lower()
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -106,4 +111,4 @@ def make_embedder(settings: Settings, client: Any | None = None) -> Embedder:
         if client is None:
             raise ConfigError("Remote embeddings need an API key.")
         return RemoteEmbedder(client, r.remote_embed_model)
-    return LocalEmbedder(r.embed_model)
+    return LocalEmbedder(r.embed_model, cache_dir=settings.hf_cache_dir)

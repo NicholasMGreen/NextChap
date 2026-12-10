@@ -1,12 +1,12 @@
 """Safe config-layer read-modify-write: load → merge → validate → atomic write → backup.
 
-This module is the single read-modify-write path for the two config layers
-(`./nextchap.toml` and the user `config.toml`). Every write goes through
+This module is the single read-modify-write path for the repo-local config file
+(`./nextchap.toml`). Every write goes through
 ``nextchap.storage.atomic.atomic_write_text``; overwrites keep a one-step
 ``.bak`` undo.
 
 Layer precedence matches ``Settings.settings_customise_sources``:
-init (unused here) > environment > ``.env`` > project TOML > user TOML > default.
+init (unused here) > environment > ``.env`` > project TOML (``./nextchap.toml``) > default.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import Any, Literal
 import tomli_w
 from pydantic import ValidationError
 
-from nextchap.config import PROJECT_CONFIG, Settings, user_config_path
+from nextchap.config import PROJECT_CONFIG, Settings
 from nextchap.errors import ConfigError
 from nextchap.storage.atomic import atomic_write_text
 
@@ -37,7 +37,6 @@ __all__ = [
     "read_layer_value",
     "restore_layer",
     "source_of",
-    "user_config_path",
     "validate_layer",
     "write_layer",
 ]
@@ -45,11 +44,10 @@ __all__ = [
 _API_KEY_SEGMENT = "api_key"
 
 
-def layer_path(project: bool, *, cwd: Path | None = None) -> Path:
-    """Path of the config layer: ``./nextchap.toml`` for project, user config otherwise."""
-    if project:
-        return (cwd or Path.cwd()) / PROJECT_CONFIG
-    return user_config_path()
+def layer_path(project: bool = True, *, cwd: Path | None = None) -> Path:
+    """Path of the repo-local config file: ``./nextchap.toml``."""
+    _ = project
+    return (cwd or Path.cwd()) / PROJECT_CONFIG
 
 
 def load_layer(path: Path) -> dict[str, Any]:
@@ -188,7 +186,7 @@ def source_of(
     *,
     cwd: Path | None = None,
     environ: Mapping[str, str] | None = None,
-) -> Literal["env", "dotenv", "project", "user", "default"]:
+) -> Literal["env", "dotenv", "project", "default"]:
     """Which layer currently supplies ``key`` (same precedence as ``Settings``)."""
     env = environ if environ is not None else os.environ
     for name in _env_names(key):
@@ -198,10 +196,9 @@ def source_of(
     for name, _value in _parse_dotenv(root / ".env"):
         if name in _env_names(key):
             return "dotenv"
-    for project_flag in (True, False):
-        found, _ = read_layer_value(load_layer(layer_path(project_flag, cwd=root)), key)
-        if found:
-            return "project" if project_flag else "user"
+    found, _ = read_layer_value(load_layer(layer_path(True, cwd=root)), key)
+    if found:
+        return "project"
     return "default"
 
 

@@ -84,10 +84,10 @@ def run_settings_browser(
 ) -> None:
     """Show the settings table and loop on the ``Setting`` prompt until ``q``.
 
-    ``section`` opens filtered to one section (sticky for the session);
-    ``project`` pins writes to the project layer (``True``/``False``); ``None``
-    asks once per session and remembers the answer. Never raises for bad values.
+    ``section`` opens filtered to one section (sticky for the session); all edits
+    write to ``./nextchap.toml``. Never raises for bad values.
     """
+    _ = project
     settings = effective_settings(app_ctx)
     if not app_ctx.interactive:
         _print_summary(app_ctx, settings, section)
@@ -100,7 +100,6 @@ def run_settings_browser(
 
     filter_text = ""
     done_key: str | None = None
-    layer_choice: bool | None = None
 
     while True:
         rows = _rows(section, filter_text)
@@ -129,14 +128,7 @@ def run_settings_browser(
             )
             if not committed:
                 continue
-            if project is not None:
-                use_project = project
-            elif layer_choice is None:
-                use_project = _ask_layer(app_ctx.err)
-                layer_choice = use_project
-            else:
-                use_project = layer_choice
-            done_key = _write(app_ctx, spec, value, use_project)
+            done_key = _write(app_ctx, spec, value)
             if done_key is not None:
                 settings = effective_settings(app_ctx)
             continue
@@ -199,9 +191,7 @@ def _render(
     filter_text: str,
 ) -> None:
     console = app_ctx.err
-    console.print(
-        f"[bold]NextChap settings[/] · {len(rows)} keys · {config_mod.user_config_path()}"
-    )
+    console.print(f"[bold]NextChap settings[/] · {len(rows)} keys · {config_file.layer_path(True)}")
     if filter_text:
         console.print(f"[dim]filter: {escape(filter_text)}[/]")
     table = Table(show_header=True, box=None, pad_edge=False)
@@ -234,8 +224,8 @@ def _render(
 def _print_help(console: Console) -> None:
     console.print(
         "[dim]number — edit that row · /text — filter by key or help · / — clear filter\n"
-        "w — where settings are read from · q — quit\n"
-        "Source: default = built-in · user = user config.toml · project = ./nextchap.toml\n"
+        "w — where settings and data live · q — quit\n"
+        "Source: default = built-in · project = ./nextchap.toml\n"
         "env/dotenv = environment variable (wins over files) · blank value = unset[/]"
     )
 
@@ -243,12 +233,14 @@ def _print_help(console: Console) -> None:
 def _print_where(app_ctx: AppContext, settings: Settings) -> None:
     """The same lines as ``nextchap config path``."""
     for label, path in (
-        ("project", Path.cwd() / config_mod.PROJECT_CONFIG),
-        ("user", config_mod.user_config_path()),
+        ("config", config_file.layer_path(True)),
+        ("env", Path.cwd() / config_mod.PROJECT_ENV),
     ):
         state = "[green](exists)[/]" if path.exists() else "[dim](missing)[/]"
         app_ctx.err.print(f"{label:8} {path} {state}")
     app_ctx.err.print(f"{'data':8} {settings.data_root}")
+    app_ctx.err.print(f"{'cache':8} {settings.cache_dir}")
+    app_ctx.err.print(f"{'logs':8} {settings.log_dir}")
 
 
 def _print_summary(app_ctx: AppContext, settings: Settings, section: str | None) -> None:
@@ -267,22 +259,10 @@ def _print_summary(app_ctx: AppContext, settings: Settings, section: str | None)
     app_ctx.out.print(table)
 
 
-def _ask_layer(console: Console) -> bool:
-    """Ask which layer to write to (asked once per session); ``True`` = project."""
-    answer = Prompt.ask(
-        escape("Write to [u]ser config / [p]roject config"),
-        choices=["u", "p"],
-        default="u",
-        console=console,
-        show_choices=False,
-    )
-    return answer.strip().lower() == "p"
-
-
-def _write(app_ctx: AppContext, spec: SettingSpec, value: Any, use_project: bool) -> str | None:
+def _write(app_ctx: AppContext, spec: SettingSpec, value: Any) -> str | None:
     """Write one value through the config-file layer; the key on success, None on error."""
     try:
-        path = config_file.layer_path(use_project)
+        path = config_file.layer_path(True)
         data = config_file.load_layer(path)
         merged = config_file.merge_value(data, spec.key, value)
         config_file.validate_layer(merged, spec.key)
